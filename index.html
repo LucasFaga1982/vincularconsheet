@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Alturas de estudiantes — Viz en vivo</title>
+  <meta name="description" content="Lee una Google Sheet publicada y grafica las alturas (columna 3) en tiempo real.">
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+  <style>
+    :root{
+      --bg:#f7f8fb; --card:#ffffff; --text:#1f2937; --muted:#6b7280; --accent:#2563eb; --soft:#e5e7eb;
+    }
+    *{box-sizing:border-box}
+    body{margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,Inter,Ubuntu,"Helvetica Neue",Arial; background:var(--bg); color:var(--text)}
+    header{padding:18px 16px 8px; text-align:center}
+    h1{margin:.2rem 0 .4rem; font-size:clamp(1.2rem,2.2vw,1.6rem)}
+    p.sub{margin:.2rem 0; color:var(--muted); font-size:.95rem}
+    .wrap{max-width:1100px; margin:0 auto; padding:10px 16px 32px; display:grid; gap:16px}
+    .controls{display:flex; gap:10px; align-items:center; justify-content:center; flex-wrap:wrap}
+    .urlbox{flex:1 1 520px; display:flex; gap:8px}
+    input[type="url"]{flex:1; padding:10px 12px; border:1px solid var(--soft); border-radius:10px; background:#fff; font-size:.95rem}
+    button{border:0; background:var(--accent); color:#fff; padding:10px 14px; border-radius:10px; cursor:pointer; font-weight:600}
+    button.secondary{background:#111827; color:#fff}
+    button:disabled{opacity:.6; cursor:not-allowed}
+    .grid{display:grid; grid-template-columns: 1.1fr 2fr; gap:16px}
+    .card{background:var(--card); border:1px solid var(--soft); border-radius:14px; padding:14px; box-shadow:0 1px 2px rgba(0,0,0,.04)}
+    .card h2{margin:0 0 .6rem; font-size:1.05rem}
+    .meta{display:flex; gap:14px; align-items:center; color:var(--muted); font-size:.9rem; margin-top:6px}
+    .badge{background:#eef2ff; color:#3730a3; border:1px solid #e0e7ff; padding:2px 8px; border-radius:999px; font-size:.8rem}
+    ol{margin:0; padding-left:20px; max-height:54vh; overflow:auto}
+    .empty{color:var(--muted); font-style:italic}
+    .footer{color:var(--muted); text-align:center; font-size:.9rem; margin-top:10px}
+    .spinner{width:14px; height:14px; border:2px solid var(--soft); border-top-color:var(--accent); border-radius:50%; display:inline-block; animation:spin .8s linear infinite; vertical-align:-2px}
+    @keyframes spin{to{transform:rotate(360deg)}}
+    @media (max-width: 900px){ .grid{grid-template-columns:1fr} ol{max-height:40vh} }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Alturas del curso (desde Google Sheet)</h1>
+    <p class="sub">Lee la columna 3 (alturas), las ordena de menor a mayor y las muestra en lista + gráfico de barras.</p>
+  </header>
+
+  <div class="wrap">
+    <!-- Controles -->
+    <div class="card">
+      <div class="controls">
+        <div class="urlbox">
+          <input id="sheetUrl" type="url" placeholder="Pegá aquí la URL publicada de tu Google Sheet (pubhtml)" />
+          <button id="loadBtn" title="Cargar">Cargar</button>
+        </div>
+        <button id="refreshBtn" class="secondary" title="Actualizar ahora">Actualizar</button>
+      </div>
+      <div class="meta" id="statusLine">
+        <span>Estado: <span id="statusText">Esperando URL…</span></span>
+        <span class="badge" id="countBadge">0 valores</span>
+        <span>Última actualización: <time id="lastUpdated">—</time></span>
+        <span id="liveSpinner" style="display:none"><i class="spinner"></i> actualizando…</span>
+      </div>
+    </div>
+
+    <!-- Contenido -->
+    <div class="grid">
+      <div class="card">
+        <h2>Lista de alturas (ordenadas)</h2>
+        <ol id="heightList"><li class="empty">Sin datos aún.</li></ol>
+      </div>
+
+      <div class="card">
+        <h2>Gráfico de barras</h2>
+        <canvas id="chart" height="240"></canvas>
+      </div>
+    </div>
+
+    <div class="footer">
+      Fuente: Google Sheet publicado en la web. Se actualiza cada 30&nbsp;s o con el botón “Actualizar”.
+    </div>
+  </div>
+
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+
+  <script>
+    // === Config ===
+    const DEFAULT_PUBHTML = "https://docs.google.com/spreadsheets/d/e/2PACX-1vSheyELjjFYsQ39lFXuYrL3oszwmj8AZQI3KuBRb-xWAa6w8ig0yUHOZXW1aTyXUkNYtkscUgUF48Vg/pubhtml?gid=1789555230&single=true";
+    const REFRESH_MS = 30000; // 30s
+
+    // === Utiles ===
+    const $ = sel => document.querySelector(sel);
+
+    function buildCsvUrl(pubhtmlUrl) {
+      try {
+        const u = new URL(pubhtmlUrl);
+        // Cambiar /pubhtml -> /pub y setear output=csv
+        u.pathname = u.pathname.replace(/\/pubhtml$/, "/pub");
+        const gid = u.searchParams.get("gid");
+        const single = u.searchParams.get("single");
+        u.search = ""; // reiniciar
+        if (gid) u.searchParams.set("gid", gid);
+        if (single) u.searchParams.set("single", single);
+        u.searchParams.set("output", "csv");
+        return u.toString();
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function parseCSV(text) {
+      // Parser sencillo de CSV (maneja comillas básicas)
+      const rows = [];
+      let row = [], col = "", inQuotes = false;
+      for (let i=0;i<text.length;i++){
+        const c = text[i], n = text[i+1];
+        if (c === '"' ){ 
+          if (inQuotes && n === '"'){ col += '"'; i++; } // escape ""
+          else { inQuotes = !inQuotes; }
+        } else if (c === ',' && !inQuotes){
+          row.push(col); col = "";
+        } else if ((c === '\n' || c === '\r') && !inQuotes){
+          if (col !== "" || row.length) { row.push(col); rows.push(row); }
+          row = []; col = "";
+          if (c === '\r' && n === '\n') i++; // CRLF
+        } else {
+          col += c;
+        }
+      }
+      if (col !== "" || row.length) { row.push(col); rows.push(row); }
+      return rows;
+    }
+
+    function toNumberLocaleAware(s){
+      if (typeof s !== "string") return NaN;
+      const trimmed = s.trim();
+      if (!trimmed) return NaN;
+      // Reemplaza coma por punto para decimales estilo AR
+      const normalized = trimmed.replace(",", ".");
+      return Number(normalized);
+    }
+
+    function formatDateTime(d = new Date()){
+      return d.toLocaleString(undefined, { hour12:false });
+    }
+
+    // === Estado UI ===
+    const statusText = $("#statusText");
+    const countBadge = $("#countBadge");
+    const lastUpdated = $("#lastUpdated");
+    const spinner = $("#liveSpinner");
+    const heightList = $("#heightList");
+    const sheetUrlInput = $("#sheetUrl");
+
+    function setStatus(msg){ statusText.textContent = msg; }
+    function setBusy(b){ spinner.style.display = b ? "inline-block" : "none"; }
+
+    function renderList(values){
+      heightList.innerHTML = "";
+      if (!values.length){
+        const li = document.createElement("li");
+        li.className = "empty";
+        li.textContent = "Sin datos disponibles.";
+        heightList.appendChild(li);
+        return;
+      }
+      for (const v of values){
+        const li = document.createElement("li");
+        li.textContent = v;
+        heightList.appendChild(li);
+      }
+    }
+
+    // === Chart ===
+    let chart;
+    function ensureChart(ctx){
+      if (chart) return chart;
+      chart = new Chart(ctx, {
+        type: "bar",
+        data: { labels: [], datasets: [{ label: "Alturas (ordenadas)", data: [] }] },
+        options: {
+          animation: { duration: 400 },
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: {
+            x: { title: { display: true, text: "Muestras (ordenadas)" }, ticks:{ autoSkip: true, maxRotation: 0, minRotation: 0 } },
+            y: { beginAtZero: true, title: { display: true, text: "Altura" } }
+          },
+          plugins: {
+            legend: { display: false },
+            tooltip: { callbacks: { label: (ctx) => `Altura: ${ctx.parsed.y}` } }
+          }
+        }
+      });
+      return chart;
+    }
+
+    function updateChart(values){
+      const ctx = document.getElementById("chart").getContext("2d");
+      const c = ensureChart(ctx);
+      c.data.labels = values.map((_,i)=> String(i+1));
+      c.data.datasets[0].data = values;
+      c.update();
+    }
+
+    // === Carga de datos ===
+    async function fetchHeights(pubhtmlUrl){
+      const csvUrl = buildCsvUrl(pubhtmlUrl);
+      if (!csvUrl){ throw new Error("URL inválida. Pegá el enlace 'pubhtml' de tu Google Sheet publicado."); }
+      const res = await fetch(csvUrl, { cache: "no-store" });
+      if (!res.ok) throw new Error(`No pude leer el CSV (${res.status})`);
+      const text = await res.text();
+      const rows = parseCSV(text);
+
+      // Extraer columna 3 (index 2), saltando header si no es numérico
+      let startIdx = 0;
+      if (rows.length && isNaN(toNumberLocaleAware(rows[0][2]))) {
+        startIdx = 1; // parece header
+      }
+
+      const heights = [];
+      for (let i=startIdx;i<rows.length;i++){
+        const row = rows[i];
+        if (!row || row.length < 3) continue;
+        const val = toNumberLocaleAware(row[2]);
+        if (Number.isFinite(val) && val > 0) heights.push(val);
+      }
+
+      // Ordenar de menor a mayor
+      heights.sort((a,b)=>a-b);
+      return heights;
+    }
+
+    async function loadAndRender(){
+      try{
+        setBusy(true);
+        setStatus("Cargando datos…");
+        const url = sheetUrlInput.value.trim();
+        const heights = await fetchHeights(url);
+        renderList(heights);
+        updateChart(heights);
+        countBadge.textContent = `${heights.length} ${heights.length===1?"valor":"valores"}`;
+        lastUpdated.textContent = formatDateTime(new Date());
+        setStatus("OK");
+      } catch(err){
+        setStatus(err.message || "Error al cargar los datos");
+        renderList([]);
+        updateChart([]);
+        countBadge.textContent = "0 valores";
+      } finally{
+        setBusy(false);
+      }
+    }
+
+    // === Auto-refresh ===
+    let timer = null;
+    function startAutoRefresh(){
+      if (timer) clearInterval(timer);
+      timer = setInterval(()=> loadAndRender(), REFRESH_MS);
+    }
+
+    // === Eventos ===
+    document.getElementById("loadBtn").addEventListener("click", ()=>{
+      loadAndRender();
+      startAutoRefresh();
+    });
+    document.getElementById("refreshBtn").addEventListener("click", ()=>{
+      loadAndRender();
+    });
+
+    // Pre-cargar con tu URL por defecto
+    window.addEventListener("DOMContentLoaded", ()=>{
+      sheetUrlInput.value = DEFAULT_PUBHTML;
+      // Carga inicial
+      loadAndRender();
+      startAutoRefresh();
+    });
+  </script>
+</body>
+</html>
