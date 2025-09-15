@@ -2,43 +2,87 @@
 <html lang="es">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Alturas de estudiantes — Viz en vivo</title>
-  <meta name="description" content="Lee una Google Sheet publicada y grafica las alturas (columna 3) en tiempo real.">
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Alturas del curso — Stats + Histograma (Mobile‑First)</title>
+  <meta name="description" content="Lee Google Sheets publicado, muestra alturas (columna 3), ordena, calcula estadísticas, filtra outliers y grafica barras + histograma con alto contraste y diseño mobile." />
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
   <style>
     :root{
-      --bg:#f7f8fb; --card:#ffffff; --text:#1f2937; --muted:#6b7280; --accent:#2563eb; --soft:#e5e7eb;
+      /* Paleta con alto contraste accesible */
+      --bg:#0b1220;           /* fondo */
+      --surface:#0f172a;      /* tarjetas oscuras */
+      --surface-2:#111827;
+      --text:#f8fafc;         /* texto principal */
+      --muted:#cbd5e1;        /* texto secundario */
+      --accent:#38bdf8;       /* cyan */
+      --accent-2:#a78bfa;     /* violeta */
+      --ok:#22c55e;           /* verde */
+      --warn:#f59e0b;         /* ámbar */
+      --danger:#ef4444;       /* rojo */
+      --soft:#334155;         /* bordes */
     }
+    @media (prefers-color-scheme: light){
+      :root{ --bg:#f5f7fb; --surface:#ffffff; --surface-2:#ffffff; --text:#0f172a; --muted:#334155; --soft:#e2e8f0; }
+    }
+
     *{box-sizing:border-box}
-    body{margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,Inter,Ubuntu,"Helvetica Neue",Arial; background:var(--bg); color:var(--text)}
-    header{padding:18px 16px 8px; text-align:center}
-    h1{margin:.2rem 0 .4rem; font-size:clamp(1.2rem,2.2vw,1.6rem)}
-    p.sub{margin:.2rem 0; color:var(--muted); font-size:.95rem}
-    .wrap{max-width:1100px; margin:0 auto; padding:10px 16px 32px; display:grid; gap:16px}
-    .controls{display:flex; gap:10px; align-items:center; justify-content:center; flex-wrap:wrap}
-    .urlbox{flex:1 1 520px; display:flex; gap:8px}
-    input[type="url"]{flex:1; padding:10px 12px; border:1px solid var(--soft); border-radius:10px; background:#fff; font-size:.95rem}
-    button{border:0; background:var(--accent); color:#fff; padding:10px 14px; border-radius:10px; cursor:pointer; font-weight:600}
-    button.secondary{background:#111827; color:#fff}
-    button:disabled{opacity:.6; cursor:not-allowed}
-    .grid{display:grid; grid-template-columns: 1.1fr 2fr; gap:16px}
-    .card{background:var(--card); border:1px solid var(--soft); border-radius:14px; padding:14px; box-shadow:0 1px 2px rgba(0,0,0,.04)}
+    html,body{height:100%}
+    body{margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,Inter,Ubuntu,"Helvetica Neue",Arial; background:var(--bg); color:var(--text); line-height:1.45}
+    a{color:var(--accent)}
+    header{padding:18px 16px 6px; text-align:center}
+    h1{margin:.2rem 0 .35rem; font-size:clamp(1.2rem,4.8vw,1.6rem)}
+    p.sub{margin:.15rem 0 .6rem; color:var(--muted); font-size:.95rem}
+
+    .wrap{max-width:1100px; margin:0 auto; padding:6px 12px 24px; display:grid; gap:12px}
+
+    .card{background:var(--surface); border:1px solid var(--soft); border-radius:14px; padding:12px; box-shadow:0 1px 2px rgba(0,0,0,.25)}
     .card h2{margin:0 0 .6rem; font-size:1.05rem}
-    .meta{display:flex; gap:14px; align-items:center; color:var(--muted); font-size:.9rem; margin-top:6px}
-    .badge{background:#eef2ff; color:#3730a3; border:1px solid #e0e7ff; padding:2px 8px; border-radius:999px; font-size:.8rem}
-    ol{margin:0; padding-left:20px; max-height:54vh; overflow:auto}
-    .empty{color:var(--muted); font-style:italic}
-    .footer{color:var(--muted); text-align:center; font-size:.9rem; margin-top:10px}
+
+    /* Controles mobile‑first */
+    .controls{display:grid; grid-template-columns:1fr; gap:10px}
+    .urlbox{display:grid; grid-template-columns:1fr; gap:8px}
+    input[type="url"]{width:100%; padding:14px 12px; border-radius:12px; border:1px solid var(--soft); background:var(--surface-2); color:var(--text); font-size:1rem}
+    input[type="url"]::placeholder{color:var(--muted)}
+    .btnrow{display:flex; gap:8px; flex-wrap:wrap}
+    button{border:0; background:var(--accent); color:#031018; padding:12px 14px; border-radius:12px; cursor:pointer; font-weight:700; font-size:1rem; flex:1 1 auto; min-width:120px}
+    button.secondary{background:#0ea5e9; color:#031018}
+    button.ghost{background:transparent; color:var(--text); border:1px solid var(--soft)}
+    button:disabled{opacity:.6; cursor:not-allowed}
+    .chip{display:inline-flex; align-items:center; gap:6px; border:1px solid var(--soft); padding:6px 10px; border-radius:999px; font-size:.9rem}
+    .chip input{accent-color:var(--accent)}
+
+    .meta{display:flex; gap:12px; align-items:center; color:var(--muted); font-size:.92rem; flex-wrap:wrap; margin-top:6px}
+    .badge{background:rgba(56,189,248,.15); color:var(--accent); border:1px solid rgba(56,189,248,.35); padding:2px 8px; border-radius:999px; font-size:.82rem}
     .spinner{width:14px; height:14px; border:2px solid var(--soft); border-top-color:var(--accent); border-radius:50%; display:inline-block; animation:spin .8s linear infinite; vertical-align:-2px}
     @keyframes spin{to{transform:rotate(360deg)}}
-    @media (max-width: 900px){ .grid{grid-template-columns:1fr} ol{max-height:40vh} }
+
+    /* Grid responsive */
+    .grid{display:grid; grid-template-columns:1fr; gap:12px}
+    @media (min-width: 900px){ .grid{grid-template-columns:1.1fr 2fr} }
+
+    ol{margin:0; padding-left:20px; max-height:54vh; overflow:auto}
+    .empty{color:var(--muted); font-style:italic}
+
+    .stats{display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:8px}
+    @media (min-width:640px){ .stats{grid-template-columns:repeat(6, minmax(0,1fr))} }
+    .stat{background:var(--surface-2); border:1px solid var(--soft); border-radius:12px; padding:10px}
+    .stat .k{font-size:.8rem; color:var(--muted)}
+    .stat .v{font-weight:800; font-size:1.1rem}
+
+    .tabs{display:flex; gap:8px; flex-wrap:wrap}
+    .tabs button{flex:0 0 auto; min-width:auto; padding:10px 12px}
+    .tabs button.active{outline:2px solid var(--accent); background:transparent; color:var(--text)}
+
+    .canvasWrap{position:relative; height:300px}
+    @media (min-width:900px){ .canvasWrap{height:360px} }
+
+    .footer{color:var(--muted); text-align:center; font-size:.9rem; margin-top:8px}
   </style>
 </head>
 <body>
   <header>
-    <h1>Alturas del curso (desde Google Sheet)</h1>
-    <p class="sub">Lee la columna 3 (alturas), las ordena de menor a mayor y las muestra en lista + gráfico de barras.</p>
+    <h1>Alturas del curso (Google Sheet)</h1>
+    <p class="sub">Lee la <strong>columna 3</strong> (alturas), ordena, calcula estadísticas, puede <strong>filtrar outliers (IQR)</strong> y grafica <strong>barras + histograma</strong>. Optimizado para celulares y alto contraste.</p>
   </header>
 
   <div class="wrap">
@@ -46,10 +90,16 @@
     <div class="card">
       <div class="controls">
         <div class="urlbox">
-          <input id="sheetUrl" type="url" placeholder="Pegá aquí la URL publicada de tu Google Sheet (pubhtml)" />
-          <button id="loadBtn" title="Cargar">Cargar</button>
+          <label for="sheetUrl" class="k" style="color:var(--muted)">URL publicada (pubhtml) de tu Google Sheet</label>
+          <input id="sheetUrl" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="Pegá aquí el enlace que termina en /pubhtml…" />
         </div>
-        <button id="refreshBtn" class="secondary" title="Actualizar ahora">Actualizar</button>
+        <div class="btnrow">
+          <button id="loadBtn" title="Cargar">Cargar</button>
+          <button id="refreshBtn" class="secondary" title="Actualizar ahora">Actualizar</button>
+          <label class="chip" title="Quita outliers usando IQR×1.5">
+            <input id="toggleOutliers" type="checkbox"> Filtrar outliers (IQR)
+          </label>
+        </div>
       </div>
       <div class="meta" id="statusLine">
         <span>Estado: <span id="statusText">Esperando URL…</span></span>
@@ -59,7 +109,21 @@
       </div>
     </div>
 
-    <!-- Contenido -->
+    <!-- Stats -->
+    <div class="card">
+      <h2>Estadísticas</h2>
+      <div class="stats">
+        <div class="stat"><div class="k">Cantidad</div><div class="v" id="stCount">—</div></div>
+        <div class="stat"><div class="k">Media</div><div class="v" id="stMean">—</div></div>
+        <div class="stat"><div class="k">Mediana</div><div class="v" id="stMedian">—</div></div>
+        <div class="stat"><div class="k">Mínimo</div><div class="v" id="stMin">—</div></div>
+        <div class="stat"><div class="k">Máximo</div><div class="v" id="stMax">—</div></div>
+        <div class="stat"><div class="k">Desv. Est.</div><div class="v" id="stStd">—</div></div>
+      </div>
+      <p class="sub" id="outlierNote" style="margin-top:8px"></p>
+    </div>
+
+    <!-- Contenido principal -->
     <div class="grid">
       <div class="card">
         <h2>Lista de alturas (ordenadas)</h2>
@@ -67,13 +131,21 @@
       </div>
 
       <div class="card">
-        <h2>Gráfico de barras</h2>
-        <canvas id="chart" height="240"></canvas>
+        <div class="tabs" role="tablist" aria-label="Tipos de gráfico">
+          <button class="ghost active" data-chart="bars" aria-selected="true">Barras</button>
+          <button class="ghost" data-chart="hist" aria-selected="false">Histograma</button>
+        </div>
+        <div class="canvasWrap">
+          <canvas id="chartBars" height="320" role="img" aria-label="Gráfico de barras de alturas"></canvas>
+        </div>
+        <div class="canvasWrap" style="display:none">
+          <canvas id="chartHist" height="320" role="img" aria-label="Histograma de alturas"></canvas>
+        </div>
       </div>
     </div>
 
     <div class="footer">
-      Fuente: Google Sheet publicado en la web. Se actualiza cada 30&nbsp;s o con el botón “Actualizar”.
+      Fuente: Google Sheet publicado. Se actualiza cada 30&nbsp;s o con el botón “Actualizar”.
     </div>
   </div>
 
@@ -84,18 +156,20 @@
     // === Config ===
     const DEFAULT_PUBHTML = "https://docs.google.com/spreadsheets/d/e/2PACX-1vSheyELjjFYsQ39lFXuYrL3oszwmj8AZQI3KuBRb-xWAa6w8ig0yUHOZXW1aTyXUkNYtkscUgUF48Vg/pubhtml?gid=1789555230&single=true";
     const REFRESH_MS = 30000; // 30s
+    const DECIMALS = 2; // para mostrar stats
 
-    // === Utiles ===
+    // === Helpers DOM ===
     const $ = sel => document.querySelector(sel);
+    const $$ = sel => Array.from(document.querySelectorAll(sel));
 
+    // === URL -> CSV ===
     function buildCsvUrl(pubhtmlUrl) {
       try {
         const u = new URL(pubhtmlUrl);
-        // Cambiar /pubhtml -> /pub y setear output=csv
         u.pathname = u.pathname.replace(/\/pubhtml$/, "/pub");
         const gid = u.searchParams.get("gid");
         const single = u.searchParams.get("single");
-        u.search = ""; // reiniciar
+        u.search = "";
         if (gid) u.searchParams.set("gid", gid);
         if (single) u.searchParams.set("single", single);
         u.searchParams.set("output", "csv");
@@ -105,24 +179,18 @@
       }
     }
 
+    // === CSV parser básico ===
     function parseCSV(text) {
-      // Parser sencillo de CSV (maneja comillas básicas)
       const rows = [];
       let row = [], col = "", inQuotes = false;
       for (let i=0;i<text.length;i++){
         const c = text[i], n = text[i+1];
-        if (c === '"' ){ 
-          if (inQuotes && n === '"'){ col += '"'; i++; } // escape ""
+        if (c === '"'){
+          if (inQuotes && n === '"'){ col += '"'; i++; }
           else { inQuotes = !inQuotes; }
-        } else if (c === ',' && !inQuotes){
-          row.push(col); col = "";
-        } else if ((c === '\n' || c === '\r') && !inQuotes){
-          if (col !== "" || row.length) { row.push(col); rows.push(row); }
-          row = []; col = "";
-          if (c === '\r' && n === '\n') i++; // CRLF
-        } else {
-          col += c;
-        }
+        } else if (c === ',' && !inQuotes){ row.push(col); col = ""; }
+        else if ((c === '\n' || c === '\r') && !inQuotes){ if (col !== "" || row.length){ row.push(col); rows.push(row);} row=[]; col=""; if (c==='\r' && n==='\n') i++; }
+        else { col += c; }
       }
       if (col !== "" || row.length) { row.push(col); rows.push(row); }
       return rows;
@@ -132,13 +200,61 @@
       if (typeof s !== "string") return NaN;
       const trimmed = s.trim();
       if (!trimmed) return NaN;
-      // Reemplaza coma por punto para decimales estilo AR
-      const normalized = trimmed.replace(",", ".");
+      const normalized = trimmed.replace(',', '.');
       return Number(normalized);
+    }
+
+    function formatNumber(x, d=DECIMALS){
+      if (!Number.isFinite(x)) return '—';
+      return x.toLocaleString(undefined, { maximumFractionDigits:d, minimumFractionDigits:d });
     }
 
     function formatDateTime(d = new Date()){
       return d.toLocaleString(undefined, { hour12:false });
+    }
+
+    // === Outliers (IQR) ===
+    function iqrFilter(sorted){
+      if (sorted.length < 4) return { data: sorted.slice(), removed: [] };
+      const q1 = quantile(sorted, 0.25);
+      const q3 = quantile(sorted, 0.75);
+      const iqr = q3 - q1;
+      const lo = q1 - 1.5*iqr;
+      const hi = q3 + 1.5*iqr;
+      const data = [], removed = [];
+      for (const v of sorted){ (v < lo || v > hi) ? removed.push(v) : data.push(v); }
+      return { data, removed, q1, q3, iqr, lo, hi };
+    }
+
+    function quantile(sorted, p){
+      if (sorted.length === 0) return NaN;
+      const pos = (sorted.length - 1) * p;
+      const base = Math.floor(pos);
+      const rest = pos - base;
+      if (sorted[base+1] !== undefined){ return sorted[base] + rest * (sorted[base+1] - sorted[base]); }
+      else { return sorted[base]; }
+    }
+
+    // === Histogram bins (Freedman–Diaconis) ===
+    function histogram(values){
+      if (!values.length) return {labels:[], counts:[]};
+      const n = values.length;
+      const q1 = quantile(values, 0.25), q3 = quantile(values, 0.75);
+      const iqr = q3 - q1;
+      const h = iqr === 0 ? 0 : 2 * iqr / Math.cbrt(n); // ancho de bin
+      const min = values[0], max = values[values.length-1];
+      let bins =  Math.max(1, h === 0 ? Math.ceil(Math.sqrt(n)) : Math.ceil((max - min) / h));
+      bins = Math.min(bins, 40); // limitar
+      const edges = [];
+      for (let i=0;i<=bins;i++){ edges.push(min + i*(max-min)/bins); }
+      const counts = new Array(bins).fill(0);
+      for (const v of values){
+        if (v === max){ counts[bins-1]++; continue; }
+        const idx = Math.max(0, Math.min(bins-1, Math.floor((v - min) / (max - min) * bins)));
+        counts[idx]++;
+      }
+      const labels = counts.map((_,i)=> `${formatNumber(edges[i],0)}–${formatNumber(edges[i+1],0)}`);
+      return { labels, counts };
     }
 
     // === Estado UI ===
@@ -148,6 +264,7 @@
     const spinner = $("#liveSpinner");
     const heightList = $("#heightList");
     const sheetUrlInput = $("#sheetUrl");
+    const chkOutliers = $("#toggleOutliers");
 
     function setStatus(msg){ statusText.textContent = msg; }
     function setBusy(b){ spinner.style.display = b ? "inline-block" : "none"; }
@@ -168,35 +285,91 @@
       }
     }
 
-    // === Chart ===
-    let chart;
-    function ensureChart(ctx){
-      if (chart) return chart;
-      chart = new Chart(ctx, {
+    // === Stats ===
+    function computeStats(arr){
+      const n = arr.length;
+      if (!n) return {n:0, mean:NaN, median:NaN, min:NaN, max:NaN, std:NaN};
+      const mean = arr.reduce((a,b)=>a+b,0)/n;
+      const median = quantile(arr, 0.5);
+      const min = arr[0];
+      const max = arr[n-1];
+      const variance = arr.reduce((acc,v)=> acc + (v-mean)*(v-mean), 0) / (n-1 || 1);
+      const std = Math.sqrt(variance);
+      return { n, mean, median, min, max, std };
+    }
+
+    function updateStatsDisplay(stats, removedInfo){
+      $("#stCount").textContent = stats.n;
+      $("#stMean").textContent = formatNumber(stats.mean);
+      $("#stMedian").textContent = formatNumber(stats.median);
+      $("#stMin").textContent = formatNumber(stats.min);
+      $("#stMax").textContent = formatNumber(stats.max);
+      $("#stStd").textContent = formatNumber(stats.std);
+      const note = $("#outlierNote");
+      if (removedInfo && removedInfo.removed && removedInfo.removed.length){
+        note.innerHTML = `Filtrado IQR activo: se quitaron <strong>${removedInfo.removed.length}</strong> valores (rango permitido ${formatNumber(removedInfo.lo)}–${formatNumber(removedInfo.hi)}).`;
+      } else if (chkOutliers.checked){
+        note.textContent = "Filtrado IQR activo: no se detectaron outliers.";
+      } else {
+        note.textContent = "";
+      }
+    }
+
+    // === Charts ===
+    let chartBars, chartHist;
+
+    function ensureBarChart(){
+      if (chartBars) return chartBars;
+      const ctx = document.getElementById("chartBars").getContext("2d");
+      chartBars = new Chart(ctx, {
         type: "bar",
         data: { labels: [], datasets: [{ label: "Alturas (ordenadas)", data: [] }] },
         options: {
-          animation: { duration: 400 },
+          animation: { duration: 350 },
           responsive: true,
           maintainAspectRatio: false,
           scales: {
-            x: { title: { display: true, text: "Muestras (ordenadas)" }, ticks:{ autoSkip: true, maxRotation: 0, minRotation: 0 } },
-            y: { beginAtZero: true, title: { display: true, text: "Altura" } }
+            x: { title: { display: true, text: "Muestras (ordenadas)" }, ticks:{ autoSkip: true, maxRotation: 0, minRotation: 0 }, grid:{ color: 'rgba(148,163,184,.25)' } },
+            y: { beginAtZero: true, title: { display: true, text: "Altura" }, grid:{ color: 'rgba(148,163,184,.25)' } }
           },
-          plugins: {
-            legend: { display: false },
-            tooltip: { callbacks: { label: (ctx) => `Altura: ${ctx.parsed.y}` } }
-          }
+          plugins: { legend: { display: false } }
         }
       });
-      return chart;
+      return chartBars;
     }
 
-    function updateChart(values){
-      const ctx = document.getElementById("chart").getContext("2d");
-      const c = ensureChart(ctx);
+    function ensureHistChart(){
+      if (chartHist) return chartHist;
+      const ctx = document.getElementById("chartHist").getContext("2d");
+      chartHist = new Chart(ctx, {
+        type: "bar",
+        data: { labels: [], datasets: [{ label: "Frecuencia", data: [] }] },
+        options: {
+          animation: { duration: 350 },
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: {
+            x: { title: { display: true, text: "Bins" }, grid:{ color: 'rgba(148,163,184,.25)' } },
+            y: { beginAtZero: true, title: { display: true, text: "Conteo" }, grid:{ color: 'rgba(148,163,184,.25)' } }
+          },
+          plugins: { legend: { display: false } }
+        }
+      });
+      return chartHist;
+    }
+
+    function updateBarChart(values){
+      const c = ensureBarChart();
       c.data.labels = values.map((_,i)=> String(i+1));
       c.data.datasets[0].data = values;
+      c.update();
+    }
+
+    function updateHistChart(values){
+      const c = ensureHistChart();
+      const {labels, counts} = histogram(values);
+      c.data.labels = labels;
+      c.data.datasets[0].data = counts;
       c.update();
     }
 
@@ -209,11 +382,8 @@
       const text = await res.text();
       const rows = parseCSV(text);
 
-      // Extraer columna 3 (index 2), saltando header si no es numérico
       let startIdx = 0;
-      if (rows.length && isNaN(toNumberLocaleAware(rows[0][2]))) {
-        startIdx = 1; // parece header
-      }
+      if (rows.length && isNaN(toNumberLocaleAware(rows[0][2]))) startIdx = 1; // header no numérico
 
       const heights = [];
       for (let i=startIdx;i<rows.length;i++){
@@ -223,7 +393,6 @@
         if (Number.isFinite(val) && val > 0) heights.push(val);
       }
 
-      // Ordenar de menor a mayor
       heights.sort((a,b)=>a-b);
       return heights;
     }
@@ -233,16 +402,27 @@
         setBusy(true);
         setStatus("Cargando datos…");
         const url = sheetUrlInput.value.trim();
-        const heights = await fetchHeights(url);
+        let heights = await fetchHeights(url);
+        let removedInfo = null;
+        if (chkOutliers.checked){
+          const res = iqrFilter(heights);
+          heights = res.data;
+          removedInfo = res;
+        }
         renderList(heights);
-        updateChart(heights);
+        updateBarChart(heights);
+        updateHistChart(heights);
+        const stats = computeStats(heights);
+        updateStatsDisplay(stats, removedInfo);
         countBadge.textContent = `${heights.length} ${heights.length===1?"valor":"valores"}`;
         lastUpdated.textContent = formatDateTime(new Date());
         setStatus("OK");
       } catch(err){
         setStatus(err.message || "Error al cargar los datos");
         renderList([]);
-        updateChart([]);
+        updateBarChart([]);
+        updateHistChart([]);
+        updateStatsDisplay({n:0,mean:NaN,median:NaN,min:NaN,max:NaN,std:NaN});
         countBadge.textContent = "0 valores";
       } finally{
         setBusy(false);
@@ -256,19 +436,31 @@
       timer = setInterval(()=> loadAndRender(), REFRESH_MS);
     }
 
-    // === Eventos ===
-    document.getElementById("loadBtn").addEventListener("click", ()=>{
-      loadAndRender();
-      startAutoRefresh();
-    });
-    document.getElementById("refreshBtn").addEventListener("click", ()=>{
-      loadAndRender();
-    });
+    // === Tabs para alternar gráficos ===
+    function setupTabs(){
+      const tabs = $$(".tabs button");
+      const canvases = $$(".canvasWrap");
+      tabs.forEach(btn=>{
+        btn.addEventListener('click', ()=>{
+          tabs.forEach(b=>{ b.classList.remove('active'); b.setAttribute('aria-selected','false'); });
+          btn.classList.add('active');
+          btn.setAttribute('aria-selected','true');
+          const show = btn.dataset.chart;
+          canvases[0].style.display = (show==='bars')?'block':'none';
+          canvases[1].style.display = (show==='hist')?'block':'none';
+        });
+      });
+    }
 
-    // Pre-cargar con tu URL por defecto
+    // === Eventos ===
+    document.getElementById("loadBtn").addEventListener("click", ()=>{ loadAndRender(); startAutoRefresh(); });
+    document.getElementById("refreshBtn").addEventListener("click", ()=> loadAndRender());
+    document.getElementById("toggleOutliers").addEventListener("change", ()=> loadAndRender());
+
+    // Carga inicial
     window.addEventListener("DOMContentLoaded", ()=>{
+      setupTabs();
       sheetUrlInput.value = DEFAULT_PUBHTML;
-      // Carga inicial
       loadAndRender();
       startAutoRefresh();
     });
